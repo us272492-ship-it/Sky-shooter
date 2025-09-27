@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>SkyShooter — Mobile Shooter Game</title>
+<style>
+  :root{--bg:#04132a;--panel:#07243a;--accent:#ff4d6d;--accent2:#00d4ff;--muted:#9fb2c8}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#021022,#04132a);color:#eaf6ff}
+  .wrap{max-width:960px;margin:8px auto;padding:10px}
+  h1{font-size:18px;margin:0 0 6px}
+  p.small{color:var(--muted);margin:4px 0 12px}
+  .game-area{position:relative;border-radius:12px;overflow:hidden;height:76vh;min-height:520px;background:linear-gradient(180deg,#05162a,#021022)}
+  canvas{display:block;width:100%;height:100%}
+  .hud{position:absolute;left:12px;top:12px;display:flex;gap:8px}
+  .chip{background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:10px;font-weight:700}
+  .right-hud{position:absolute;right:12px;top:12px;display:flex;gap:8px}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0.3));gap:12px}
+  .overlay.hidden{display:none}
+  .btn{padding:12px 16px;border-radius:12px;border:0;background:linear-gradient(90deg,var(--accent),var(--accent2));color:#021022;font-weight:800}
+  .small-btn{padding:8px 10px;background:transparent;border:1px solid rgba(255,255,255,0.06);border-radius:10px;color:var(--muted)}
+  .touch-bar{display:flex;gap:10px;position:absolute;left:12px;right:12px;bottom:12px;align-items:center;justify-content:center}
+  .touch-btn{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);text-align:center;font-weight:700}
+  .touch-btn.half{flex:0 0 48%}
+  #loadingScreen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#021528;z-index:9999;color:#fff;font-weight:700;font-size:18px}
+  #loadingBar{width:70%;height:14px;background:#022235;border-radius:999px;overflow:hidden;margin-top:12px}
+  #loadingProgress{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  .level-card{background:rgba(255,255,255,0.03);padding:10px;border-radius:12px;color:var(--muted);font-size:13px}
+  @media (min-width:880px){ .game-area{height:70vh} }
+</style>
+</head>
+<body>
+  <div id="loadingScreen">Loading SkyShooter...<div id="loadingBar"><div id="loadingProgress"></div></div></div>
+  <div class="wrap">
+    <h1>SkyShooter — Mobile Shooter with Levels</h1>
+    <p class="small">Touch controls, multiple levels, boss fights, and high-score saving. MADE BY:- MR. BHAVISHYA SHARMA</p>
+
+    <div class="game-area" id="gameArea">
+      <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+      <div class="hud">
+        <div class="chip">Score: <span id="score">0</span></div>
+        <div class="chip">Lives: <span id="lives">3</span></div>
+        <div class="chip">Level: <span id="level">1</span></div>
+      </div>
+      <div class="right-hud">
+        <div class="chip">Objective: <span id="objective">Destroy enemies</span></div>
+      </div>
+
+      <div class="overlay" id="overlay">
+        <div style="font-size:14px;color:var(--muted);font-weight:800">MADE BY:- MR. BHAVISHYA SHARMA</div>
+        <div style="text-align:center">
+          <h2 style="margin:0 0 6px">SkyShooter</h2>
+          <div class="level-card" id="levelCard">Level 1 — Strike Force: Destroy waves of small drones.</div>
+        </div>
+        <div style="display:flex;gap:10px">
+          <button class="btn" id="startBtn">Start Level</button>
+          <button class="small-btn" id="shopBtn">Shop</button>
+        </div>
+        <div style="font-size:13px;color:var(--muted)">Controls: Drag to move, Tap to shoot. Use Boost for a short speed/shield.</div>
+      </div>
+
+      <div class="touch-bar" id="touchBar">
+        <div class="touch-btn half" id="moveBtn">Drag to Move</div>
+        <div class="touch-btn half" id="shootBtn">Tap to Shoot</div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+(() => {
+  // Loading simulation
+  const loadingScreen = document.getElementById('loadingScreen');
+  const loadingProgress = document.getElementById('loadingProgress');
+  let load=0; const loadInt = setInterval(()=>{ load += Math.random()*20; if(load>=100){ load=100; clearInterval(loadInt); setTimeout(()=> loadingScreen.style.display='none', 500); } loadingProgress.style.width = load+'%'; }, 220);
+
+  // Canvas setup
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let DPR = window.devicePixelRatio || 1;
+  function resize(){ const w = canvas.clientWidth; const h = canvas.clientHeight; canvas.width = Math.floor(w*DPR); canvas.height = Math.floor(h*DPR); ctx.setTransform(DPR,0,0,DPR,0,0); }
+  window.addEventListener('resize', resize); resize();
+
+  // UI
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const levelCard = document.getElementById('levelCard');
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const levelEl = document.getElementById('level');
+  const objectiveEl = document.getElementById('objective');
+
+  // Game state
+  const state = { running:false, paused:false, score:0, lives:3, level:0, player:{x:160,y:300,w:42,h:34,shield:0}, entities:[], bullets:[], highScore:0, levelState:null };
+
+  // Levels with different mechanics
+  const LEVELS = [
+    {title:'Level 1 — Strike Force', desc:'Destroy 15 small drones. Intro to shooting.', objective:(ls)=> ls.kills>=15, goalText:'Destroy 15 drones', duration:60, spawnRate:0.9, types:['drone']},
+    {title:'Level 2 — Blitz', desc:'Collect supply crates and kill enemies. Time-limited.', objective:(ls)=> ls.timeLeft<=0 && ls.kills>=10, goalText:'Survive 40s & kill 10', duration:40, spawnRate:0.7, types:['drone','crate']},
+    {title:'Level 3 — Precision', desc:'Only high-value kills count. Avoid kamikaze ships.', objective:(ls)=> ls.scoreGain>=3000, goalText:'Gain 3000 points', duration:90, spawnRate:1.0, types:['drone','kamikaze','gunship']},
+    {title:'Level 4 — Gauntlet', desc:'Narrow corridors, obstacles and moving lasers.', objective:(ls)=> ls.progress>=100, goalText:'Reach the end', duration:60, spawnRate:0.9, types:['obstacle','laser']},
+    {title:'Boss — Sky Warden', desc:'Defeat the boss with weak spots while dodging beams.', objective:(ls)=> ls.bossHP<=0, goalText:'Defeat the Boss', duration:120, spawnRate:0.6, types:['boss'], boss:true}
+  ];
+
+  function newLevelState(){ const L = LEVELS[state.level]; return {timeLeft:L.duration || 60, kills:0, scoreGain:0, progress:0, bossHP:L.boss?300:0}; }
+
+  // load highscore
+  function loadHS(){ state.highScore = parseInt(localStorage.getItem('skShooter_hs')||'0',10) || 0; }
+  loadHS();
+
+  // spawn factory
+  function spawn(type){ const w = canvas.clientWidth; const h = canvas.clientHeight; const x = w + 80; const y = 60 + Math.random()*(h-120); const e = {type,x,y,vx:-80 - Math.random()*160, vy:0,r:18,angle:0};
+    if(type==='drone'){ e.hp=1; e.score=120; e.r=18; }
+    if(type==='kamikaze'){ e.hp=1; e.score=200; e.vx = -120; e.r=20; }
+    if(type==='gunship'){ e.hp=3; e.score=500; e.r=28; }
+    if(type==='crate'){ e.hp=1; e.score=0; e.crate=true; e.r=14; }
+    if(type==='obstacle'){ e.hp=1; e.r=30; e.vx = -150; }
+    if(type==='laser'){ e.hp=1; e.r=6; e.vx = -260; e.y = 80 + Math.random()*(h-160); }
+    if(type==='boss'){ e.hp=100; e.score=2000; e.r=140; e.x = canvas.clientWidth + 200; e.vx = -30; e.boss=true; }
+    state.entities.push(e);
+  }
+
+  // player shooting
+  function fire(){ const b = {x: state.player.x + state.player.w/2, y: state.player.y, vx:500, r:6, dmg:1}; state.bullets.push(b); playSound(1200,0.06); }
+
+  // input: drag to move, tap to shoot
+  let dragging=false, lastTouch=null;
+  canvas.addEventListener('touchstart',(e)=>{ const t=e.touches[0]; lastTouch = t; if(e.touches.length===1){ // single touch -> start drag
+    dragging = true; } });
+  canvas.addEventListener('touchmove',(e)=>{ if(!dragging) return; const t=e.touches[0]; const dy = t.clientY - lastTouch.clientY; const dx = t.clientX - lastTouch.clientX; state.player.x += dx; state.player.y += dy; clampPlayer(); lastTouch = t; e.preventDefault(); }, {passive:false});
+  canvas.addEventListener('touchend',(e)=>{ // if quick tap, shoot
+    if(!lastTouch) return; const now = Date.now(); // simple tap detection
+    fire(); dragging = false; lastTouch = null; });
+
+  // desktop fallbacks
+  let mouseDown=false; canvas.addEventListener('mousedown',(e)=>{ mouseDown=true; }); window.addEventListener('mousemove',(e)=>{ if(mouseDown){ state.player.x = e.clientX - canvas.getBoundingClientRect().left; state.player.y = e.clientY - canvas.getBoundingClientRect().top; clampPlayer(); } }); window.addEventListener('mouseup',()=>{ mouseDown=false; });
+
+  function clampPlayer(){ state.player.x = Math.max(20, Math.min(canvas.clientWidth-60, state.player.x)); state.player.y = Math.max(40, Math.min(canvas.clientHeight-40, state.player.y)); }
+
+  // simple audio
+  const audioCtx = (typeof AudioContext !== 'undefined')? new AudioContext(): null;
+  function playSound(freq=440, time=0.05){ if(!audioCtx) return; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type='sine'; o.frequency.value=freq; g.gain.value=0.02; o.connect(g); g.connect(audioCtx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime+time); setTimeout(()=>o.stop(), time*1000+20); }
+
+  // level control
+  function startLevel(){ overlay.classList.add('hidden'); state.entities=[]; state.bullets=[]; state.player.x = 80; state.player.y = canvas.clientHeight/2; state.levelState = newLevelState(); state.running=true; state.paused=false; last = performance.now(); spawnTimer=0; requestAnimationFrame(loop); }
+  startBtn.addEventListener('click', ()=> startLevel());
+
+  // game loop
+  let last=0, spawnTimer=0;
+  function loop(ts){ if(!state.running) return; const dt = Math.min(0.06,(ts-last)/1000); last = ts; if(!state.paused) update(dt); render(); requestAnimationFrame(loop); }
+
+  function update(dt){ const L = LEVELS[state.level]; // spawn
+    spawnTimer += dt; if(spawnTimer > (L.spawnRate || 1.0)){ spawnTimer = 0; // pick type
+      const types = L.types; const t = types[Math.floor(Math.random()*types.length)]; spawn(t); }
+
+    // move entities
+    for(let i=state.entities.length-1;i>=0;i--){ const e=state.entities[i]; e.x += e.vx * dt; e.y += (e.vy||0)*dt; if(e.x < -200) state.entities.splice(i,1); }
+    // move bullets
+    for(let i=state.bullets.length-1;i>=0;i--){ const b=state.bullets[i]; b.x += b.vx*dt; if(b.x > canvas.clientWidth + 50) state.bullets.splice(i,1); }
+
+    // collisions bullets -> entities
+    for(let i=state.bullets.length-1;i>=0;i--){ const b=state.bullets[i]; for(let j=state.entities.length-1;j>=0;j--){ const e=state.entities[j]; const dist = Math.hypot(b.x - e.x, b.y - e.y); if(dist < (b.r + e.r)){
+          // hit
+          e.hp = (e.hp||1) - b.dmg; state.bullets.splice(i,1); if(e.hp <= 0){ // destroy
+            state.entities.splice(j,1); const pts = e.score||150; state.score += pts; state.levelState.kills = (state.levelState.kills||0)+1; state.levelState.scoreGain += pts; playSound(900,0.06);
+            if(e.crate){ // crate gives bonus
+              state.levelState.scoreGain += 200; state.score += 200; }
+            if(e.boss){ // boss defeated
+              state.levelState.bossHP = 0; }
+          } else { playSound(700,0.04); }
+          break;
+        } }
+    }
+
+    // collisions entity -> player
+    for(let i=state.entities.length-1;i>=0;i--){ const e=state.entities[i]; const dist = Math.hypot((e.x)-(state.player.x+state.player.w/2), (e.y)-(state.player.y)); if(dist < (e.r + Math.max(state.player.w,state.player.h)/2)){
+        // hit player
+        state.entities.splice(i,1); state.lives -= 1; playSound(220,0.12); if(state.lives<=0){ endLevel(false); }
+    } }
+
+    // update time/progress
+    state.levelState.timeLeft -= dt; state.levelState.progress = Math.min(100, state.levelState.progress + dt*10);
+
+    // objective check
+    if(LEVELS[state.level].objective(state.levelState)){
+      endLevel(true);
+    }
+
+    // update UI
+    scoreEl.textContent = Math.floor(state.score); livesEl.textContent = state.lives; levelEl.textContent = state.level+1; objectiveEl.textContent = LEVELS[state.level].goalText;
+  }
+
+  function endLevel(success){ state.running = false; overlay.classList.remove('hidden'); if(success){ overlay.querySelector('h2').textContent = 'Level Complete!'; state.score += Math.floor(Math.random()*400 + 200); state.level = Math.min(LEVELS.length-1, state.level+1); levelCard.textContent = LEVELS[state.level].title + ' — ' + LEVELS[state.level].desc; } else { overlay.querySelector('h2').textContent = 'Game Over'; levelCard.textContent = 'Try again — ' + LEVELS[state.level].title; }
+    if(state.score > state.highScore){ state.highScore = state.score; localStorage.setItem('skShooter_hs', String(state.highScore)); }
+  }
+
+  // rendering
+  function render(){ const w = canvas.clientWidth, h = canvas.clientHeight; ctx.clearRect(0,0,w,h);
+    // background
+    const g = ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,'#051b2a'); g.addColorStop(1,'#021022'); ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    // stars
+    for(let i=0;i<60;i++){ const sx = (i*97)%w + ((i*17)%7); const sy = (i*53)%h + ((i*23)%7); ctx.fillStyle='rgba(255,255,255,0.02)'; ctx.fillRect(sx,sy,1,1); }
+
+    // draw player
+    ctx.save(); ctx.translate(state.player.x, state.player.y); ctx.fillStyle='#00d4ff'; ctx.beginPath(); ctx.moveTo(0,-18); ctx.lineTo(26,0); ctx.lineTo(0,18); ctx.lineTo(-20,6); ctx.lineTo(-20,-6); ctx.closePath(); ctx.fill(); ctx.restore();
+
+    // bullets
+    for(const b of state.bullets){ ctx.beginPath(); ctx.fillStyle='#ffd166'; ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill(); }
+
+    // entities
+    for(const e of state.entities){ if(e.type==='drone'){ drawDrone(e.x,e.y,e.r); } else if(e.type==='kamikaze'){ drawKamikaze(e.x,e.y,e.r); } else if(e.type==='gunship'){ drawGunship(e.x,e.y,e.r); } else if(e.type==='crate'){ drawCrate(e.x,e.y,e.r); } else if(e.type==='obstacle'){ drawObstacle(e.x,e.y,e.r); } else if(e.type==='laser'){ drawLaser(e.x,e.y,e.r); } else if(e.type==='boss'){ drawBoss(e.x,e.y,e.r); } }
+
+    // highscore
+    ctx.fillStyle='rgba(255,255,255,0.04)'; ctx.fillRect(w-160, h-64, 148, 48); ctx.fillStyle='#fff'; ctx.font='12px sans-serif'; ctx.fillText('High: '+state.highScore, w-140, h-36);
+  }
+
+  // draw helpers
+  function drawDrone(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#ff6b6b'; ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+  function drawKamikaze(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#ffd166'; ctx.beginPath(); ctx.moveTo(-r, -r); ctx.lineTo(r,0); ctx.lineTo(-r,r); ctx.closePath(); ctx.fill(); ctx.restore(); }
+  function drawGunship(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#00d4ff'; ctx.beginPath(); ctx.rect(-r,-r/2,r*2,r); ctx.fill(); ctx.restore(); }
+  function drawCrate(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#a67c00'; ctx.fillRect(-r/2,-r/2,r,r); ctx.restore(); }
+  function drawObstacle(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#6b6b6b'; ctx.beginPath(); ctx.ellipse(0,0,r,r*0.7,0,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+  function drawLaser(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#ff4d6d'; ctx.fillRect(-r/2,-r*4,r, r*8); ctx.restore(); }
+  function drawBoss(x,y,r){ ctx.save(); ctx.translate(x,y); ctx.fillStyle='#6b6b6b'; ctx.beginPath(); ctx.ellipse(0,0,r,r*0.6,0,0,Math.PI*2); ctx.fill(); // weak spot
+    ctx.fillStyle='#ff6b6b'; ctx.beginPath(); ctx.arc(x-40,y,24,0,Math.PI*2); ctx.fill(); ctx.restore(); }
+
+  // expose shooting button for accessibility
+  const shootBtn = document.getElementById('shootBtn'); shootBtn.addEventListener('click', ()=> fire());
+
+  // simple pause
+  window.addEventListener('keydown',(e)=>{ if(e.key==='p') state.paused = !state.paused; if(e.key===' ') fire(); });
+
+})();
+</script>
+</body>
+</html>
